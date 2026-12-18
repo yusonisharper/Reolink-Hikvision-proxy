@@ -410,8 +410,8 @@ class BcSession:
                 r.name = m["name"]
                 if r.targets is None:
                     r.targets = m["targets"]
-            log.debug("%s: %s rules read by the client: %s", self.tag, kind, [r.index for r in rules])
-            await self.send(msg.reply(200, payload=hs.rules_xml(kind, rules)))
+            log.info("%s: %s rules read by the client: %s", self.tag, kind, [r.index + 1 for r in rules])
+            await self.send(msg.reply(200, payload=hs.rules_xml(kind, rules, cfg.smart_caps[kind])))
             return True
         log.info("%s: %s rule written by the client:\n%s", self.tag, kind, msg.payload_text)
         try:

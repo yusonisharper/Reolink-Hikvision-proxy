@@ -107,7 +107,7 @@ def _crossline(op, points, direction="antiClockwise", ai="people", index=0, name
     return bc.body_xml(
         f'<CrosslineDetect version="1.1">\n<channelId>0</channelId>\n<op>{op}</op>\n<separateCfg>\n'
         f"<crossline>0</crossline>\n</separateCfg>\n<crosslineDetectItem>\n<location>{index}</location>\n"
-        f"<index>{index}</index>\n<name>{name}</name>\n<aiType>{ai}</aiType>\n<sesensitivity>70</sesensitivity>\n"
+        f"<index>{index + 1}</index>\n<name>{name}</name>\n<aiType>{ai}</aiType>\n<sesensitivity>70</sesensitivity>\n"
         f"<pointList>\n{pts}</pointList>\n<direction>{direction}</direction>\n</crosslineDetectItem>\n"
         "</CrosslineDetect>")
 
@@ -116,7 +116,7 @@ def _intrusion(op, points, ai="people,vehicle,dog_cat", index=0, stay=2):
     pts = "".join(f"<point>\n<x>{x}</x>\n<y>{y}</y>\n</point>\n" for x, y in points)
     return bc.body_xml(
         f'<IntrusionDetect version="1.1">\n<channelId>0</channelId>\n<op>{op}</op>\n<intrusionDetectItem>\n'
-        f"<location>{index}</location>\n<index>{index}</index>\n<name>Area 2</name>\n<aiType>{ai}</aiType>\n"
+        f"<location>{index}</location>\n<index>{index + 1}</index>\n<name>Area 2</name>\n<aiType>{ai}</aiType>\n"
         f"<sesensitivity>70</sesensitivity>\n<stayTime>{stay}</stayTime>\n<pointList>\n{pts}</pointList>\n"
         "</intrusionDetectItem>\n</IntrusionDetect>")
 
@@ -203,7 +203,8 @@ def test_rule_shows_although_the_camera_keeps_its_own_enabled_false():
 
     read = _session(cam, script)
     assert b"<LineItem>\n<id>1</id>\n<enabled>false" in fake.docs[LINE]
-    assert b"<enable>1</enable>" in read and xml_value(read, "direction") == "antiClockwise"
+    assert xml_value(read, "maxNum") == "1" and xml_value(read, "index") == "1"
+    assert xml_value(read, "location") == "0" and xml_value(read, "direction") == "antiClockwise"
 
 
 def test_one_of_several_rules_removed_leaves_the_detection_on():
@@ -217,7 +218,7 @@ def test_one_of_several_rules_removed_leaves_the_detection_on():
         return (await c.request(529)).payload
 
     read = _session(cam, script)
-    assert [i for i in range(4) if f"<index>{i}</index>".encode() in read] == [2]
+    assert [i for i in range(4) if f"<location>{i}</location>".encode() in read] == [2]
     assert f'<FieldDetection version="2.0" {NS}><id>1</id><enabled>true</enabled>' in fake.docs[FIELD].decode()
 
 
@@ -286,7 +287,7 @@ def test_g2_targets_go_to_the_camera_and_missing_coordinates_list_is_added():
     assert doc_both.startswith('<FieldDetection version="2.0" ' + NS + "><id>1</id><enabled>true</enabled>")
     doc = fake.docs[FIELD].decode()
     assert "<detectionTarget>vehicle</detectionTarget>" in doc.split("<id>3</id>")[1]
-    assert xml_value(read, "index") == "2" and xml_value(read, "aiType") == "vehicle"
+    assert xml_value(read, "index") == "3" and xml_value(read, "aiType") == "vehicle"
 
 
 def test_targets_mapping():

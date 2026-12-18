@@ -14,6 +14,7 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 from string import Template
+from xml.sax.saxutils import escape as xml_escape
 
 from .bc import XML_DECL, body_xml
 
@@ -74,18 +75,23 @@ def smart_detect_xml(stype: str, zones: list[dict], channel: int = 0) -> bytes:
             extra = f"<timeThresh>{int(z.get('delay', 10))}</timeThresh>\n"
         elif stype == "intrusion":
             extra = f"<stayTime>{int(z.get('delay', 0))}</stayTime>\n"
+        if loc >= 3:
+            continue
         items.append(
             f"<{stype}DetectItem>\n"
             f"<location>{loc}</location>\n"
-            f"<index>{loc}</index>\n"
-            f"<enable>1</enable>\n"
-            f"<name>{z.get('name', f'{stype}{loc}')}</name>\n"
-            f"<sesensitivity>{int(z.get('sensitivity', 50))}</sesensitivity>\n"
+            f"<index>{loc + 1}</index>\n"
+            f"<name>{xml_escape(str(z.get('name', f'{stype}{loc}')))}</name>\n"
             f"<aiType>{targets}</aiType>\n"
+            f"<sesensitivity>{int(z.get('sensitivity', 50))}</sesensitivity>\n"
             f"{extra}"
             f"</{stype}DetectItem>")
-    inner = (f'<{root} version="1.1">\n<channelId>{channel}</channelId>\n<op>modify</op>\n'
-             + "\n".join(items) + f"\n</{root}>")
+    # head as a real camera sends it: without maxNum the NVR keeps no rules for the apps (see hiksmart.rules_head)
+    points = (2, 8) if stype == "crossline" else (4, 8)
+    inner = (f'<{root} version="1.1">\n<channelId>{channel}</channelId>\n<maxNum>3</maxNum>\n<op>none</op>\n'
+             f"<pointMinNum>{points[0]}</pointMinNum>\n<pointMaxNUm>{points[1]}</pointMaxNUm>\n"
+             f"<separateCfg>\n<{stype}>0</{stype}>\n</separateCfg>\n"
+             + "".join(i + "\n" for i in items) + f"</{root}>")
     return body_xml(inner)
 
 

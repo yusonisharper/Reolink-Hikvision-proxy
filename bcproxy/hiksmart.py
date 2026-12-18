@@ -160,18 +160,33 @@ def _has_shape(kind: str, pts: list[tuple[int, int]]) -> bool:
     return sum(1 for x, y in pts if x or y) >= (2 if kind == CROSSLINE else 3)
 
 
-def rules_xml(kind: str, rules: list[Rule], channel: int = 0) -> bytes:
-    """Reply to 527/529: the item layout of the NVR's own writes, plus <enable>."""
+MAX_RULES = 3    # the Reolink clients know three rules per type (push schedule keys ..._CROSSLINE0..2)
+
+
+def rules_head(kind: str, slots: int, min_points: int, max_points: int, channel: int = 0) -> str:
+    """Head of a 527/529 reply as a real Reolink camera sends it (B800 through the NVR, 2026-12-17).
+    Without maxNum the NVR keeps no rules for the channel: the apps then get an empty list, draw no
+    lines and offer no line crossing / intrusion in the push settings."""
+    return (f'<{KINDS[kind].root} version="1.1">\n<channelId>{channel}</channelId>\n'
+            f"<maxNum>{min(slots, MAX_RULES)}</maxNum>\n<op>none</op>\n"
+            f"<pointMinNum>{min_points}</pointMinNum>\n<pointMaxNUm>{max_points}</pointMaxNUm>\n"
+            f"<separateCfg>\n<{kind}>0</{kind}>\n</separateCfg>\n")
+
+
+def rules_xml(kind: str, rules: list[Rule], caps: Caps, channel: int = 0) -> bytes:
+    """Reply to 527/529 in a real camera's layout: <location> is the 0-based slot, <index> counts from 1."""
     k, items = KINDS[kind], []
     for r in rules:
+        if r.index >= MAX_RULES:
+            continue
         pts = "".join(f"<point>\n<x>{x:.3f}</x>\n<y>{y:.3f}</y>\n</point>\n" for x, y in r.points)
         extra = f"<direction>{r.direction}</direction>\n" if kind == CROSSLINE else f"<stayTime>{r.stay}</stayTime>\n"
         items.append(
-            f"<{kind}DetectItem>\n<location>{r.index}</location>\n<index>{r.index}</index>\n<enable>1</enable>\n"
+            f"<{kind}DetectItem>\n<location>{r.index}</location>\n<index>{r.index + 1}</index>\n"
             f"<name>{xml_escape(r.name)}</name>\n<aiType>{','.join(r.targets or []) or 'none'}</aiType>\n"
             f"<sesensitivity>{r.sensitivity}</sesensitivity>\n<pointList>\n{pts}</pointList>\n{extra}"
             f"</{kind}DetectItem>\n")
-    return body_xml(f'<{k.root} version="1.1">\n<channelId>{channel}</channelId>\n<op>modify</op>\n'
+    return body_xml(rules_head(kind, caps.slots, caps.min_points, caps.max_points, channel)
                     + "".join(items) + f"</{k.root}>")
 
 
@@ -187,8 +202,10 @@ def parse_write(kind: str, payload: bytes) -> tuple[str, Rule]:
     op = (doc.findtext("op") or "").strip()
     pts = [(float(p.findtext("x") or 0), float(p.findtext("y") or 0)) for p in item.findall("pointList/point")]
     ai = (item.findtext("aiType") or "").strip()
+    loc, idx = item.findtext("location"), item.findtext("index")
     return op, Rule(
-        index=int(item.findtext("index") or item.findtext("location") or 0),
+        # the slot is <location>; <index> counts from 1 on real cameras (our own replies before 2026-12-17: from 0)
+        index=int(loc) if loc not in (None, "") else max(0, int(idx or 1) - 1),
         points=pts,
         sensitivity=int(item.findtext("sesensitivity") or 50),
         direction=(item.findtext("direction") or "both").strip(),

@@ -338,6 +338,7 @@ tests/          协议测试（使用 neolink 的真机样本）+ 端到端测�
 - **同一连接的并发：** 读循环不等请求处理完，否则慢请求期间连 socket 都不读，PTZ 的 `stop` 进不了处理。登录除外：下一条消息的解密依赖它。
 - **回放筛选类型：** 14 的 `<recordType>` 要列出 `crossline,intrusion,loitering`；片段的 `recordType` 保留 `md`，只有 `sched` 在有其他类型时才去掉。199 的 `aitype` 第 0 位是 Motion：Reolink Client 的 SDK 里，`GetSupportMDEvent` 读这一位，`GetSupportPeopleEvent` 读同一字段的第 1 位。
 - **通知里的事件类型：** Tamper 是 `aitype` 第 13 位（第 25 位只对应设置页开关），越界、警戒区和徘徊是 `smartAI` 第 1–3 位。
+- **规则列表 527/529 与 App：** App 从 NVR 获取通道的越界和区域入侵规则，NVR 用的是登录时从摄像头读到的内容。只有列表里有带名称的规则，推送设置才会出现越界/入侵选项，客户端也按这个列表画线。NVR 只保存真机格式的列表：条目前面要有 `maxNum`、`pointMinNum`、`pointMaxNUm` 和 `separateCfg`，`<location>` 是从 0 开始的槽位，`<index>` 从 1 开始，最多 3 条（2026-12-17 通过 NVR 读 B800 得到）。没有 `maxNum` 时 App 拿到的是空列表。改成这个格式后第一次登录，NVR 存下的规则没有坐标，下一次重连后才有。
 - **没有人车识别的摄像头：** `aitype` 不声明人和车、只声明越界和入侵时，NVR 的通知设置页排版会错乱（DS-2CD2347G1-L 真机确认）。所以这种摄像头也配 `ai_types: [people, vehicle]` 和 `targets: [people, vehicle]`，页面上的 Person、Vehicle 选项不会触发；`untargeted_smart_target` 保持不设，越界和入侵不会被当成人上报。
 - **不要声明 `eventTypeVersion`：** 199 带这个字段时，回放筛选会多出 Answered Call、Crying Sound 这类摄像头没有的事件（这些名称是 Reolink 客户端自带的）。去掉后这些事件消失，NVR 的通知设置里越界和入侵仍在（BackDoor 真机确认）。
 - **灯和红外按钮：** 白光灯来自 199 的 `ledCtrl` 和 `lightType`。151 的 `ledState` 是 LED/红外控制，声明它会多出红外按钮，所以不声明。海康的白光灯通常在 `supplementLight`；DS-2CD2347G1-L 没有这个接口（HTTP 403），开关在 `/ISAPI/System/externalDevice` 的 `SupplementLight`。它的 `auto` 模式白天不亮，所以开灯时改成全天 `schedule` 和手动亮度，关灯时写回原配置。
