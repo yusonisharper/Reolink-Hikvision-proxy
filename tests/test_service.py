@@ -345,7 +345,7 @@ def test_audio_never_lands_inside_a_video_frame():
             await asyncio.sleep(0)      # what a busy socket does in drain()
         src.info = StreamInfo("H265", 640, 360, 15)
         s.send, s.tag, s._spawn = send, "t", asyncio.create_task
-        s.cam = SimpleNamespace(hikcfg=None, audio_on=True, motion_boxes=None, cfg=_time_cfg(),
+        s.cam = SimpleNamespace(hikcfg=None, audio_on=True, motion_boxes=None, smartai_bits=0, cfg=_time_cfg(),
                                 audio=SimpleNamespace(subscribe=lambda: audio, unsubscribe=lambda q: None))
         req = SimpleNamespace(reply=lambda code, payload=b"", **kw: payload)
         task = asyncio.create_task(s._stream(req, src, "mainStream"))
@@ -811,7 +811,7 @@ def _frame_times(wrap_in, frames):
         async def send(msg):
             sent.append(msg)
         s.send, s.tag, s._spawn = send, "t", asyncio.create_task
-        s.cam = SimpleNamespace(hikcfg=None, audio_on=False, audio=None, motion_boxes=None,
+        s.cam = SimpleNamespace(hikcfg=None, audio_on=False, audio=None, motion_boxes=None, smartai_bits=0,
                                 cfg=_time_cfg(wrap_in))
         req = SimpleNamespace(reply=lambda code, payload=b"", **kw: payload)
         task = asyncio.create_task(s._stream(req, src, "subStream"))

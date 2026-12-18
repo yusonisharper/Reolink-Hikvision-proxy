@@ -517,3 +517,36 @@ def test_ws_reader_takes_frames_however_the_bytes_arrive(chunk):
         return got
 
     assert asyncio.run(run()) == payloads
+
+
+def _top_level(data: bytes) -> list[tuple[int, bytes]]:
+    out, i = [], 0
+    while i + 3 <= len(data):
+        tag, n = data[i], struct.unpack_from("<H", data, i + 1)[0]
+        out.append((tag, data[i + 3:i + 3 + n]))
+        i += 3 + n
+    return out
+
+
+def test_smart_rule_state_follows_the_boxes_as_a_b800_sends_it():
+    """Type 5 after the box sections: time, sequence, active rule bits (crossline 0, intrusion 3)."""
+    enc = FrameEncoder()
+    enc.encode(1_000, ())
+    _, data = unpack(enc.encode(2_000, (), smart=0b1001))
+    top = _top_level(data)
+    assert [t for t, _ in top] == [1, 2, 3, 4, 5]
+    fields = dict(_top_level(top[-1][1]))
+    assert struct.unpack("<Q", fields[1])[0] == 1_000 and struct.unpack("<Q", fields[2])[0] == 2
+    assert struct.unpack("<I", fields[3])[0] == 0b1001
+
+
+def test_camera_without_boxes_sends_only_the_rule_state():
+    _, data = unpack(FrameEncoder().encode(5, None, smart=0))
+    assert [t for t, _ in _top_level(data)] == [5]
+
+
+def test_smart_mask_bits():
+    from bcproxy.motionbox import smart_mask
+    assert smart_mask((("crossline", 0, None), ("intrusion", 1, "people"), ("loitering", 2, None))) \
+        == 1 << 0 | 1 << 4 | 1 << 8
+    assert smart_mask((("crossline", 5, None),)) == 0

@@ -30,7 +30,10 @@ Reolink frame extension, from an NVR main stream capture, checked against libBCS
 Decompressed: TLVs of <u8 type> <u16 length> <value>. Types 1, 2 and 3 are sections of groups 3, 1 and 2,
 each group holding time (1), sequence (5) and grid (3). Group 2 also holds the boxes (4):
 x1 y1 x2 y2 score as u16, and in section 2 track u16, 0, class u8; in section 3 track u16, class u8.
-Type 4 is a constant, its meaning unknown. Frames without boxes have only an empty 2 in each group; the
+Type 4 is a constant, its meaning unknown. Type 5 (B800 through the NVR, 2026-12-17) holds time (1, u64),
+sequence (2, u64) and the active smart rules (3, u32): bit type*3 + location, types crossline 0, intrusion 1,
+loitering 2. Its fields set the frame's AI flag, and the clients draw the rule lines only on frames with it:
+Reolink Client always (dimmed while the bit is clear), the phone app while the bit is set. Frames without boxes have only an empty 2 in each group; the
 client reads those as no data and keeps the last boxes, so the frames sent here keep time, sequence and
 grid with no box in them, which clears them.
 """
@@ -92,6 +95,23 @@ def _lz4_frame(data: bytes) -> bytes:
     return b"\x04\x22\x4d\x18\x60\x40\x82" + struct.pack("<I", len(block)) + block + bytes(4)
 
 
+SMART_BIT_BASE = {"crossline": 0, "intrusion": 3, "loitering": 6}
+
+
+def smart_mask(active) -> int:
+    """Bits of type 5 for (type, zone, target) items of an event snapshot."""
+    mask = 0
+    for kind, zone, _ in active:
+        if kind in SMART_BIT_BASE and 0 <= zone < 3:
+            mask |= 1 << (SMART_BIT_BASE[kind] + zone)
+    return mask
+
+
+def _smart_tlv(micros: int, seq: int, mask: int) -> bytes:
+    return _tlv(5, _tlv(1, struct.pack("<Q", micros)) + _tlv(2, struct.pack("<Q", seq))
+                + _tlv(3, struct.pack("<I", mask)))
+
+
 def _boxes_payload(boxes: tuple[Box, ...], micros: int, seq: int) -> bytes:
     """The decompressed data of one frame. Without boxes it still holds time, sequence and grid: the
     client's parser takes a frame of only empty groups as one without data, and keeps drawing the
@@ -118,9 +138,13 @@ class FrameEncoder:
         self.seq = 0
         self.previous = 0
 
-    def encode(self, micros: int, boxes: tuple[Box, ...]) -> bytes:
+    def encode(self, micros: int, boxes: tuple[Box, ...] | None, smart: int | None = None) -> bytes:
+        """boxes None: a camera without target boxes, only the smart rule state (smart not None)."""
         self.seq += 1
-        frame = _lz4_frame(_boxes_payload(boxes, self.previous, self.seq))
+        data = b"" if boxes is None else _boxes_payload(boxes, self.previous, self.seq)
+        if smart is not None:
+            data += _smart_tlv(self.previous, self.seq, smart)
+        frame = _lz4_frame(data)
         self.previous = micros
         inner = _tlv(1, b"lz4 ") + _tlv(2, frame)
         return _tlv(0xFF, _tlv(1, _tlv(1, struct.pack("<Q", micros))) + _tlv(2, inner))

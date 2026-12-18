@@ -604,7 +604,9 @@ class BcSession:
             self._spawn(self.cam.request_keyframe(stype))
         log.info("%s: preview %s started", self.tag, stype)
         boxes = self.cam.motion_boxes
-        box_encoder = motionbox.FrameEncoder() if boxes else None
+        # with line crossing / intrusion rules every frame carries their state, or the clients draw no lines
+        smart = bool(self.cam.smartai_bits)
+        box_encoder = motionbox.FrameEncoder() if boxes or smart else None
         if boxes:
             boxes.add_viewer()
         frames = sent = 0
@@ -646,7 +648,11 @@ class BcSession:
                 if frames and micros >> 32 != high:
                     log.info("%s: preview %s time passes a 32-bit wrap", self.tag, stype)
                 high = micros >> 32
-                ext = box_encoder.encode(micros, boxes.boxes()) if boxes and boxes.supported else b""
+                with_boxes = bool(boxes and boxes.supported)
+                ext = box_encoder.encode(
+                    micros, boxes.boxes() if with_boxes else None,
+                    motionbox.smart_mask(self.cam.last_snapshot.smart) if smart else None) \
+                    if with_boxes or smart else b""
                 frame = (bcmedia.iframe(info.codec, au.data, micros, int(time.time()), file_no=high, ext=ext)
                          if au.keyframe else bcmedia.pframe(info.codec, au.data, micros, file_no=high, ext=ext))
                 async with frame_lock:
