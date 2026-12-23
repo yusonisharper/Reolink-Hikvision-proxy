@@ -299,6 +299,7 @@ bcproxy/
   hevcmerge.py  把一帧 H.265 的多个 tile slice 合并成一个 slice（C 库在 native/）
   session.py    服务端会话：登录协商、模板应答、设置写入、告警订阅(31/33)、预览(3/4)、抓图(109)
   camera.py     虚拟摄像头：海康事件 → 状态机 → 推送；能力位、改名、海康状态轮询
+  uplink.py     源摄像头连不上时关闭虚拟摄像头的端口
   discovery.py  局域网搜索应答（UDP 2000 → 3000）
   hikcfg.py     写到海康的设置：码流、录像计划、灯光
   dahua.py      大华：事件流、配置表、SD 卡录像（接口和 hik/hikcfg/HikRecordings 对应）
@@ -328,6 +329,10 @@ tests/          协议测试（使用 neolink 的真机样本）+ 端到端测�
 
 - **stderr 要一直读：** 不读的话缓冲区写满，ffmpeg 就阻塞在写 stderr 上，不再读摄像头，摄像头随后断开，而进程还活着。Crossroad 子码流会持续报 `non monotonically increasing dts`，用 concat 输入时约 8 分半就卡死，直连输入报得少，卡死得慢。
 - **连接静默时 ffmpeg 不会退出：** 只有连接被关闭才会。所以 `STALL_SECONDS`（20 秒）内没有数据就重启 ffmpeg，并在 `errors.log` 记一条 `no data`。这条经常出现，说明摄像头或网络有问题。
+
+### 源摄像头离线时
+
+虚拟摄像头也跟着离线：约 15 秒既没有视频、RTSP `OPTIONS` 也没有回应，就断开它的所有连接并关闭端口，摄像头恢复回应后再打开，两次都会记到 `errors.log`。如果端口一直开着，Reolink NVR 每次放弃码流后都能重新登录，就会认为摄像头在线，反复播放最后几帧画面（2026-12-19 实际出现过）。见 [`bcproxy/uplink.py`](bcproxy/uplink.py)。
 
 ### TODO：回放拖动
 

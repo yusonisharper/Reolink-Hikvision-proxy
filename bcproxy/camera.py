@@ -177,6 +177,8 @@ class VirtualCamera:
         self.uid = cfg.uid
         self.serial = cfg.serial or os.urandom(7).hex().upper()
         self._tasks: list[asyncio.Task] = []
+        self._load_task: asyncio.Task | None = None
+        self.online = True                  # the source camera answers (see uplink.CameraPort)
         self.tx = RateMeter()               # bytes sent to NVR/app (all sessions)
         self.hik_cpu: int | None = None
         self.hik_bitrate: int | None = None  # configured main-stream bitrate (kbps), fallback
@@ -193,7 +195,8 @@ class VirtualCamera:
         if self.hikcfg and not await self._load_hik():
             # camera rebooting or unreachable: don't lose playback, light and sizes until our restart
             log.warning("%s: %s not reachable, will keep trying", self.cfg.name, self.vendor_label)
-            self._tasks.append(asyncio.create_task(self._retry_load_hik()))
+            self._load_task = asyncio.create_task(self._retry_load_hik())
+            self._tasks.append(self._load_task)
         events = {"alertstream": hik.alert_stream, "attach": dahua.event_stream}.get(self.cfg.event_source)
         if events and self.http:
             self._tasks.append(asyncio.create_task(events(self.http, self.on_alert)))
@@ -240,6 +243,15 @@ class VirtualCamera:
     async def _retry_load_hik(self, interval: float = 30) -> None:
         while not await self._load_hik():
             await asyncio.sleep(interval)
+
+    async def wait_loaded(self, timeout: float) -> None:
+        """For a camera that was unreachable at our start: until its abilities are known, or the time is up."""
+        if self._load_task and not self._load_task.done():
+            await asyncio.wait({self._load_task}, timeout=timeout)
+
+    def watch(self, coro) -> None:
+        """A background task of this camera: checked by failed_tasks, ended by stop."""
+        self._tasks.append(asyncio.create_task(coro))
 
     def failed_tasks(self) -> list[asyncio.Task]:
         """Background tasks that ended with an exception. They stay referenced here, so asyncio

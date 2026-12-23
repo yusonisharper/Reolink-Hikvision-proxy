@@ -385,6 +385,7 @@ class StreamSource:
         self._task: asyncio.Task | None = None
         self._stop_handle: asyncio.TimerHandle | None = None
         self.rate = RateMeter()
+        self.last_data = float("-inf")     # when the camera last sent something (monotonic)
         self.clock = FrameClock()    # kept across ffmpeg restarts, so that the time only goes forward
         # asks the camera for a keyframe (set by the camera when it has a call for that); see _guard_gop
         self.keyframe_cb: Callable[[], Awaitable[None]] | None = None
@@ -569,6 +570,7 @@ class StreamSource:
                     if not data:
                         break
                     self.rate.add(len(data))
+                    self.last_data = time.monotonic()
                     aus = parser.feed(data)
                     new_sps = parser.params.get(sps_type)
                     if new_sps != sps:

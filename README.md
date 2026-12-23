@@ -299,6 +299,7 @@ bcproxy/
   hevcmerge.py  Merges the tile slices of an H.265 picture into one slice (C library in native/)
   session.py    Server session: login negotiation, template replies, settings writes, alert subscription (31/33), preview (3/4), snapshot (109)
   camera.py     Virtual camera: Hikvision events → state machine → push; capability bits, renaming, Hikvision status polling
+  uplink.py     Closes a virtual camera's port while its source camera is unreachable
   discovery.py  LAN discovery replies (UDP 2000 → 3000)
   hikcfg.py     Settings written to Hikvision: streams, recording schedule, light
   dahua.py      Dahua: event stream, config tables, SD card recordings (same interface as hik/hikcfg/HikRecordings)
@@ -328,6 +329,10 @@ tests/          Protocol tests (using real camera samples from neolink) + end-to
 
 - **stderr must be read all the time:** Otherwise its buffers fill up and ffmpeg blocks writing to stderr. It stops reading the camera, the camera then disconnects, and the process stays alive. The Crossroad sub stream keeps reporting `non monotonically increasing dts`, and with concat input it hung after about 8.5 minutes. Direct input reports fewer of these and hangs more slowly.
 - **ffmpeg does not exit when a connection goes silent,** only when it closes. So a stream with no data for `STALL_SECONDS` (20 s) gets a new ffmpeg and a `no data` line in `errors.log`. If that line shows up often, there is a problem with the camera or the network.
+
+### When the source camera goes offline
+
+The virtual camera goes offline too: after about 15 s without video and without an answer to an RTSP `OPTIONS`, its connections and its port are closed, and they come back when the camera answers. `errors.log` gets a line for both. If the port stayed open, a Reolink NVR would log in again each time it gave up on the stream, take the camera for online and keep repeating the last pictures (seen on 2026-12-19). See [`bcproxy/uplink.py`](bcproxy/uplink.py).
 
 ### TODO: seeking in playback
 

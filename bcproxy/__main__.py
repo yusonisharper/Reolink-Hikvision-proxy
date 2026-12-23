@@ -12,13 +12,14 @@ from . import discovery, hevcmerge, hik, logsetup, netalias, watchdog
 from .camera import VirtualCamera
 from .config import AppConfig, load
 from .session import BcSession
+from .uplink import CameraPort
 
 log = logging.getLogger("main")
 
 
 async def start_camera(cam: VirtualCamera, trace: bool, servers: list) -> None:
     """Ask the source camera what it offers, then listen: a client that logs in earlier would be
-    told no PTZ, no playback. A camera that is offline only delays its own port."""
+    told no PTZ, no playback. The port of a camera that is offline stays closed until it is back."""
     cc = cam.cfg
     try:
         await cam.start()
@@ -26,9 +27,21 @@ async def start_camera(cam: VirtualCamera, trace: bool, servers: list) -> None:
         async def on_conn(r, w):
             await BcSession(cam, r, w, trace=trace).run()
 
-        servers.append(await asyncio.start_server(on_conn, cc.listen_host, cc.listen_port))
+        port = CameraPort(cam, on_conn)
+        online = await port.alive()
+        if online:
+            await port.open()
+        else:
+            cam.online = False
+        servers.append(port)
+        if port.source:
+            cam.watch(port.watch())
     except OSError as e:      # the other cameras keep running
         log.error("%s: cannot listen on %s:%d: %s", cc.name, cc.listen_host, cc.listen_port, e)
+        return
+    if not online:
+        log.warning("%s: source camera offline, %s:%d stays closed until it answers", cc.name,
+                    cc.listen_host, cc.listen_port)
         return
     log.info("%s: Reolink (Baichuan) endpoint on %s:%d -> %s %s",
              cc.name, cc.listen_host, cc.listen_port, cam.vendor_label, cc.hik_host or "-")

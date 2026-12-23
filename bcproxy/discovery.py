@@ -115,6 +115,8 @@ class _Protocol(asyncio.DatagramProtocol):
             log.debug("ignored %d bytes from %s:%d: %s", len(data), addr[0], addr[1], data[:16].hex())
             return
         for cam in self.cams:
+            if not cam.online:
+                continue
             ip = cam.cfg.listen_host
             if ip in ("", "0.0.0.0"):
                 ip = local_ip_for(addr[0])
